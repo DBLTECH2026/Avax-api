@@ -1,59 +1,205 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
-
 <p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
+  <img src="public/image.png" width="220" alt="AVAX">
 </p>
 
-## About Laravel
+<h1 align="center">AVAX API</h1>
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Backend REST de **AVAX**, una tienda de zapatillas/sneakers para el mercado peruano (precios en PEN). Construido con **Laravel 12** (PHP) y **Laravel Sanctum**.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Este repositorio es **solo el backend / API**: no renderiza vistas, no tiene interfaz visual. Su único trabajo es exponer datos y lógica de negocio en formato **JSON** sobre HTTP para que otra aplicación los consuma. En concreto:
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Gestiona la **base de datos** (productos, marcas, categorías, pedidos, usuarios, cupones, banners, configuración y secciones del home).
+- Aplica la **lógica de negocio**: validaciones, cálculo de totales, descuento de stock con bloqueo de filas, autenticación por tokens, control de acceso al panel admin.
+- Se **sincroniza con un proveedor externo** para mantener el catálogo actualizado.
+- Expone todo bajo el prefijo `/api` para que el frontend lo consuma.
 
-## Learning Laravel
+### Arquitectura — backend + frontend separados
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+AVAX está partido en dos proyectos independientes que se comunican por HTTP:
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+```
+┌─────────────────────────┐         HTTP / JSON          ┌─────────────────────────┐
+│        Avax-web         │  ───────────────────────────▶ │        Avax-api         │
+│   (este NO es; Next.js) │   GET/POST  /api/...           │   (ESTE repo; Laravel)  │
+│   tienda + panel CMS    │ ◀───────────────────────────  │   API REST + base datos │
+│   http://localhost:3000 │        respuestas JSON        │  http://127.0.0.1:8000  │
+└─────────────────────────┘                               └────────────┬────────────┘
+                                                                        │ sincroniza
+                                                                        ▼
+                                                          API externa del proveedor
+                                                          (ECOMMERCE_API_URL)
+```
 
-## Laravel Sponsors
+- **Avax-api** (este repositorio) → API + datos, sin interfaz.
+- **Avax-web** → frontend en **Next.js** que dibuja la tienda y el panel de administración, y obtiene **todos** sus datos llamando a esta API.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+Por eso, para que la aplicación completa funcione hay que tener **los dos proyectos corriendo a la vez** y correctamente conectados (ver [Conexión con el frontend](#conexión-con-el-frontend-avax-web)).
 
-### Premium Partners
+## Tecnologías
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+- **PHP** 8.2+
+- **Laravel** 12
+- **Laravel Sanctum** 4 — autenticación por tokens (personal access tokens)
+- **SQLite** por defecto (configurable a MySQL/PostgreSQL)
+- **Vite** para los assets
 
-## Contributing
+## Funcionalidades
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+- **Catálogo público** — listado de productos con filtros (marca, categoría, género, rango de precio, orden), destacados, populares, ofertas, detalle por slug, marcas y categorías.
+- **Pedidos** — creación de pedido pública (permite compra como invitado; si llega un token Sanctum, el pedido se asocia al usuario). El descuento de stock se hace dentro de una transacción con bloqueo de filas (`lockForUpdate`) para evitar condiciones de carrera, a nivel de talla y de stock global. Métodos de pago: tarjeta, Yape, transferencia.
+- **Autenticación** — registro/login de clientes y un flujo aparte para administradores del CMS (registro protegido con código de invitación de empresa).
+- **Sincronización con proveedor externo** — `EcommerceSyncService` descarga el catálogo de una API externa de e-commerce, pagina los resultados, hace *upsert* de productos, marcas, categorías, tallas e imágenes, registra un *diff* por producto (precio, stock, nombre, imagen, estado), marca como inactivos los productos removidos y reporta el progreso por fases en un *job* de sincronización.
+- **Panel administrativo (CMS)** — gestión de productos, banners, cupones, clientes, configuración de la tienda, estadísticas y edición del home por secciones (hero, destacados, nuevos, populares, promo, marcas, Instagram, testimonios).
 
-## Code of Conduct
+## Endpoints principales
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Todas las rutas viven bajo el prefijo `/api`.
 
-## Security Vulnerabilities
+### Autenticación — `/api/auth`
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| POST | `/auth/register` | Registro de cliente |
+| POST | `/auth/login` | Login de cliente |
+| POST | `/auth/admin/register` | Registro de admin (requiere código de invitación) |
+| POST | `/auth/admin/login` | Login de admin |
+| POST | `/auth/logout` | Cerrar sesión (revoca el token actual) |
+| GET | `/auth/me` | Usuario autenticado |
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### Tienda — `/api/shop` (público)
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/shop/productos` | Listado con filtros y paginación |
+| GET | `/shop/productos/destacados` | Productos destacados |
+| GET | `/shop/productos/populares` | Productos populares |
+| GET | `/shop/productos/ofertas` | Productos en oferta |
+| GET | `/shop/productos/{slug}` | Detalle de producto |
+| GET | `/shop/marcas` | Listado de marcas |
+| GET | `/shop/categorias` | Listado de categorías |
+| POST | `/shop/pedidos` | Crear pedido (invitado o autenticado) |
+| GET | `/shop/pedidos` | Pedidos del usuario *(requiere sesión)* |
+| GET | `/shop/pedidos/{numero}` | Detalle de pedido *(requiere sesión)* |
 
-## License
+### Home público
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/home/secciones` | Secciones activas del home con datos reales |
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+### Administración — `/api/admin` (requiere `auth:sanctum`)
+Productos (CRUD), sincronización (`/admin/sync/*`), estadísticas (`/admin/stats`), banners, clientes, cupones, configuración y CMS del home (`/admin/home/secciones`).
+
+## Requisitos
+
+- PHP 8.2 o superior
+- Composer 2
+- Node.js 18+ y npm
+
+## Instalación
+
+```bash
+# 1. Instalar dependencias PHP
+composer install
+
+# 2. Crear el archivo de entorno
+cp .env.example .env
+
+# 3. Generar la APP_KEY
+php artisan key:generate
+
+# 4. Crear la base de datos SQLite (si usas SQLite)
+touch database/database.sqlite
+
+# 5. Ejecutar migraciones y seeders
+php artisan migrate --seed
+
+# 6. Instalar dependencias front y compilar assets
+npm install
+npm run build
+```
+
+> También puedes ejecutar `composer setup`, que encadena la mayoría de estos pasos.
+
+## Variables de entorno relevantes
+
+Además de la configuración estándar de Laravel:
+
+| Variable | Descripción | Default |
+|----------|-------------|---------|
+| `DB_CONNECTION` | Motor de base de datos | `sqlite` |
+| `ECOMMERCE_API_URL` | URL base de la API del proveedor para la sincronización | `https://api1.eless.com.pe/api/v1` |
+| `AVAX_ADMIN_INVITE_CODE` | Código de invitación para registrar administradores | `AVAX2026` |
+| `FRONTEND_URL` | Origen del frontend permitido por CORS (además de los `localhost` por defecto) | — |
+| `SANCTUM_STATEFUL_DOMAINS` | Dominios que reciben sesión stateful de Sanctum | `localhost,127.0.0.1,...` |
+
+## Desarrollo
+
+```bash
+# Servidor de desarrollo (sirve API, cola, logs y Vite en paralelo)
+composer dev
+
+# O sólo el servidor HTTP
+php artisan serve
+```
+
+La API queda disponible en `http://127.0.0.1:8000`.
+
+## Conexión con el frontend (Avax-web)
+
+El frontend **Avax-web** (Next.js) no comparte código ni base de datos con este backend: se comunican únicamente por HTTP. Para que ambos se entiendan hay que configurar **dos extremos**.
+
+### 1. En el frontend — a dónde apunta
+
+Avax-web decide a qué API llamar con la variable `NEXT_PUBLIC_API_URL` (en su `.env`). Debe apuntar a este backend incluyendo el prefijo `/api`:
+
+```env
+# .env del proyecto Avax-web
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
+```
+
+Si no se define, Avax-web usa por defecto `http://127.0.0.1:8000/api`, que coincide con `php artisan serve`.
+
+### 2. En el backend — quién puede llamar (CORS)
+
+El navegador bloquea las llamadas entre orígenes distintos salvo que el backend lo autorice. La política de CORS (`config/cors.php`) ya permite los puertos típicos de Next.js en local:
+
+- `http://localhost:3000`, `:3001`, `:3005`
+- `http://127.0.0.1:3000`, `:3001`, `:3005`
+
+Para cualquier otro origen (por ejemplo el dominio de producción), defínelo en el `.env` de **este** backend:
+
+```env
+# .env de Avax-api
+FRONTEND_URL=https://tu-dominio-frontend.com
+```
+
+### 3. Autenticación entre ambos (Sanctum por token)
+
+La autenticación es **por token Bearer**, no por cookies de sesión (`supports_credentials` está en `false`). El flujo es:
+
+1. El frontend hace `POST /api/auth/login` (o `/auth/admin/login`).
+2. El backend responde con un **token** Sanctum y los datos del usuario.
+3. El frontend guarda ese token y lo envía en cada petición protegida en la cabecera:
+   ```http
+   Authorization: Bearer <token>
+   ```
+4. Las rutas bajo `auth:sanctum` (pedidos del usuario, todo `/api/admin/*`) validan ese token. Si falta o es inválido, el backend devuelve **401 JSON** (`{"message":"No autenticado."}`).
+
+### Checklist de arranque conjunto
+
+| Paso | Dónde | Comando / valor |
+|------|-------|-----------------|
+| 1 | Avax-api | `php artisan serve` → `http://127.0.0.1:8000` |
+| 2 | Avax-web | `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api` |
+| 3 | Avax-web | `npm run dev` → `http://localhost:3000` |
+| 4 | Avax-api | Verificar que el origen del front esté permitido en CORS (`FRONTEND_URL` si no es localhost) |
+
+## Tests
+
+```bash
+composer test
+# o
+php artisan test
+```
+
+## Licencia
+
+Software propietario de AVAX. Construido sobre el framework Laravel, de código abierto bajo licencia [MIT](https://opensource.org/licenses/MIT).
