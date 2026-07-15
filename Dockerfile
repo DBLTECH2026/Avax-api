@@ -7,11 +7,10 @@ RUN apk add --no-cache \
     curl \
     zip \
     unzip \
-    sqlite \
-    sqlite-dev \
+    postgresql-dev \
     nodejs \
     npm \
-    && docker-php-ext-install pdo pdo_sqlite
+    && docker-php-ext-install pdo pdo_pgsql
 
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
@@ -24,7 +23,6 @@ COPY package*.json ./
 RUN npm install && npm run build
 
 RUN cp .env.example .env \
-    && touch database/database.sqlite \
     && php artisan key:generate
 
 EXPOSE 8000
